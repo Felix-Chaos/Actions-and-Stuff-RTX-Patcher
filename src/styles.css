@@ -1199,6 +1199,7 @@ input:checked + .slider:before {
 /* Progress Actions Buttons */
 .progress-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin-top: 16px;
   width: 100%;
@@ -2043,9 +2044,12 @@ button.btn-square:active {
   opacity: 1;
 }
 
-/* Lock switch next to "Install Pack"; hidden together with the button */
+/* Lock switch on its own row below the action buttons; hidden together with
+   "Install Pack" */
 .pack-lock-inline {
-  display: inline-flex;
+  display: flex;
+  flex-basis: 100%;
+  justify-content: center;
   align-items: center;
   gap: 2px;
   font-size: 0.85rem;
@@ -2055,7 +2059,7 @@ button.btn-square:active {
 .pack-lock-inline .mc-toggle {
   margin-left: 6px;
 }
-#btn-install-pack.hidden-group + .pack-lock-inline {
+#btn-install-pack.hidden-group ~ .pack-lock-inline {
   display: none;
 }
 

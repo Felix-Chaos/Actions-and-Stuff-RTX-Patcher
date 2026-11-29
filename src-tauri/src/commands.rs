@@ -1725,6 +1725,14 @@ fn build_manifest_json(
     }
 
     if !pack_ver.is_empty() && !patch_ver.is_empty() {
+        // Versioned = Create Patch's patched target only. The unversioned
+        // baseline must stay byte-identical: it is the xdelta source.
+        if let Some(pack_val) = std::fs::read_to_string(identity_source_dir.join("manifest.json"))
+            .ok()
+            .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+        {
+            merge_pack_settings(&mut val, &pack_val);
+        }
         if let Some(header_obj) = val.get_mut("header").and_then(|h| h.as_object_mut()) {
             let formatted_name = format!(
                 "§eActions & Stuff §dRTX §b{} §5V{}",
@@ -1745,6 +1753,100 @@ fn build_manifest_json(
     }
 
     serde_json::to_string_pretty(&val).map_err(|e| format!("Failed to serialize custom manifest: {}", e))
+}
+
+/// Gives the patched target the settings of the A&S version it is built from,
+/// so new A&S options (e.g. 1.13's Holstered Weapons) appear without editing
+/// the template. The template's own entries stay around them: its label first,
+/// then every A&S setting in A&S order, then the template's other settings
+/// (RTX-only ones such as Dynamic Lighting) that A&S does not have. A&S's
+/// `min_engine_version` is taken too, since its settings may need it.
+/// Settings A&S marks as RTX-incompatible stay: their text says so in game.
+fn merge_pack_settings(template: &mut serde_json::Value, pack: &serde_json::Value) {
+    let Some(pack_settings) = pack.get("settings").and_then(|s| s.as_array()) else {
+        return;
+    };
+    if pack_settings.is_empty() {
+        return;
+    }
+    let name_of = |s: &serde_json::Value| s.get("name").and_then(|n| n.as_str()).map(String::from);
+    let pack_names: std::collections::HashSet<String> = pack_settings.iter().filter_map(name_of).collect();
+
+    let own: Vec<serde_json::Value> = template
+        .get("settings")
+        .and_then(|s| s.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let (labels, others): (Vec<_>, Vec<_>) = own
+        .into_iter()
+        .partition(|s| s.get("type").and_then(|t| t.as_str()) == Some("label"));
+    let extra = others
+        .into_iter()
+        .filter(|s| name_of(s).is_some_and(|n| !pack_names.contains(&n)));
+
+    let merged: Vec<serde_json::Value> = labels
+        .into_iter()
+        .chain(pack_settings.iter().cloned())
+        .chain(extra)
+        .collect();
+    if let Some(obj) = template.as_object_mut() {
+        obj.insert("settings".to_string(), serde_json::Value::Array(merged));
+    }
+
+    if let Some(engine) = pack.get("header").and_then(|h| h.get("min_engine_version")) {
+        if let Some(header) = template.get_mut("header").and_then(|h| h.as_object_mut()) {
+            header.insert("min_engine_version".to_string(), engine.clone());
+        }
+    }
+}
+
+/// Texts the template's own settings use that A&S's .lang files lack.
+const TEMPLATE_SETTING_TEXTS: [(&str, &str); 2] = [
+    ("text.oreville_ans.rtx", "§dRTX Settings"),
+    ("text.oreville_ans.dynamic", "Dynamic Lighting"),
+];
+
+#[cfg(test)]
+mod manifest_tests {
+    use super::merge_pack_settings;
+    use serde_json::json;
+
+    #[test]
+    fn target_gets_the_packs_settings_around_the_templates_own() {
+        let mut template = json!({
+            "header": { "min_engine_version": "1.26.10" },
+            "settings": [
+                { "type": "label", "text": "text.oreville_ans.rtx" },
+                { "type": "toggle", "name": "a:old", "text": "old" },
+                { "type": "toggle", "name": "a:light", "text": "text.oreville_ans.dynamic" }
+            ]
+        });
+        let pack = json!({
+            "header": { "min_engine_version": "1.26.40" },
+            "settings": [
+                { "type": "dropdown", "name": "a:new", "text": "new" },
+                { "type": "toggle", "name": "a:old", "text": "old, updated" }
+            ]
+        });
+        merge_pack_settings(&mut template, &pack);
+        let names: Vec<String> = template["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.get("name").and_then(|n| n.as_str()).unwrap_or("label").to_string())
+            .collect();
+        assert_eq!(names, ["label", "a:new", "a:old", "a:light"]);
+        assert_eq!(template["settings"][2]["text"], "old, updated");
+        assert_eq!(template["header"]["min_engine_version"], "1.26.40");
+    }
+
+    #[test]
+    fn a_pack_without_settings_leaves_the_template_alone() {
+        let mut template = json!({ "header": { "min_engine_version": "1.26.10" }, "settings": [ { "type": "label", "text": "x" } ] });
+        let before = template.clone();
+        merge_pack_settings(&mut template, &json!({ "header": { "min_engine_version": "9" } }));
+        assert_eq!(template, before);
+    }
 }
 
 #[tauri::command]
@@ -1802,6 +1904,12 @@ pub async fn inject_custom_manifest_to_target(
                             } else {
                                 new_lang.push_str(line);
                                 new_lang.push('\n');
+                            }
+                        }
+                        for (key, text) in TEMPLATE_SETTING_TEXTS {
+                            let prefix = format!("{}=", key);
+                            if !lang_content.lines().any(|l| l.starts_with(&prefix)) {
+                                new_lang.push_str(&format!("{}{}\n", prefix, text));
                             }
                         }
                         let _ = std::fs::write(&path, new_lang);
