@@ -60,6 +60,7 @@ pub fn run() {
             patch_encryption_available,
             build_patch_target_archives,
             encrypt_patch_target,
+            replace_bundled_patch,
             get_patch_versions,
             save_patch_versions,
             load_settings,

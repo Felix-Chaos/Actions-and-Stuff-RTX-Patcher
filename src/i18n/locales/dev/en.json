@@ -99,6 +99,8 @@
       "configCreated": "  ✓ patch_config.json created",
       "allDone": "✅ All patches created successfully in: {path}",
       "summary": "   Pack: {pack}  |  Patch: {patch}",
+      "bundledReplaced": "  ✓ {folder} is now the patch bundled with the app (replaced: {old}). Commit src-tauri/assets/Patches to ship it.",
+      "bundledFailed": "  ⚠ The bundled patch was not replaced: {error}",
       "failed": "❌ Patch creation failed: {error}"
     },
     "brarchive": {
@@ -447,6 +449,7 @@
       "hotpatchBaseLabel": "Made from the RTX patch for A&S",
       "hotpatchBasePlaceholder": "e.g. 1.11.1",
       "publishToLibrary": "Also open a Patch Library pull request",
+      "replaceBundled": "Make it the patch bundled with the app",
       "createPatchesBtn": "Create Patches",
       "publishBtn": "Open Pull Request for Created Patch",
       "console": {
@@ -517,7 +520,8 @@
       "heading": "Patch Creator Default Options",
       "description": "Publishing copies a created patch into your local clone of the patch library and opens a pull request for it. Once merged, everyone gets it within a minute, with no patcher update. Requires git and the GitHub CLI (<code>gh</code>) to be set up.",
       "repoFolderLabel": "Patch library repo folder",
-      "publishAfterCreate": "Publish after creating a patch"
+      "publishAfterCreate": "Publish after creating a patch",
+      "replaceBundledAfterCreate": "Make each created patch the bundled patch"
     },
     "diagnostics": {
       "heading": "Diagnostics & Tests",

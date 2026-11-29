@@ -532,6 +532,13 @@
                         <span class="mc-slider"></span>
                       </label>
                     </div>
+                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 6px 0;">
+                      <span style="font-size: 0.85rem; color: #ffffff; font-weight: 500;" data-i18n="tabUtils.genpatch.replaceBundled">Make it the patch bundled with the app</span>
+                      <label class="mc-toggle" style="margin-left: 0;">
+                        <input type="checkbox" id="gen-replace-bundled" />
+                        <span class="mc-slider"></span>
+                      </label>
+                    </div>
                     <div class="genpatch-actions" style="margin-top: 16px;">
                       <button id="btn-run-gen-patch" class="btn btn-gold-3d" style="width: 100%;" data-i18n="tabUtils.genpatch.createPatchesBtn">Create Patches</button>
                       <button id="btn-publish-last-patch" class="btn btn-secondary hidden-group" style="width: 100%; margin-top: 8px;" data-i18n="tabUtils.genpatch.publishBtn">Open Pull Request for Created Patch</button>
@@ -975,6 +982,13 @@
                   <span style="font-size: 0.85rem; color: #ffffff;" data-i18n="tabAppSettings.patchCreator.publishAfterCreate">Publish after creating a patch</span>
                   <label class="mc-toggle" style="margin-left: 0;">
                     <input type="checkbox" id="set-publish-after-create" />
+                    <span class="mc-slider"></span>
+                  </label>
+                </div>
+                <div style="display: flex; align-items: center; justify-content: space-between; padding: 6px 0;">
+                  <span style="font-size: 0.85rem; color: #ffffff;" data-i18n="tabAppSettings.patchCreator.replaceBundledAfterCreate">Make each created patch the bundled patch</span>
+                  <label class="mc-toggle" style="margin-left: 0;">
+                    <input type="checkbox" id="set-replace-bundled-after-create" />
                     <span class="mc-slider"></span>
                   </label>
                 </div>

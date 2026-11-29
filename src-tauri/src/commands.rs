@@ -2036,6 +2036,77 @@ pub async fn encrypt_patch_target(app: tauri::AppHandle, target_dir: String) -> 
     }
 }
 
+/// Makes a created patch the one bundled with the app: swaps every patch folder
+/// in the checkout's `src-tauri/assets/Patches` for `patch_folder`, so the next
+/// release build ships it as the offline fallback (see docs/PATCH_LIBRARY.md,
+/// which allows exactly one bundled patch). Returns the replaced folder names.
+///
+/// Only works in a source checkout: an installed app has no `src-tauri`, and
+/// its own bundled patch must never be rewritten. Nothing is committed.
+#[tauri::command]
+pub fn replace_bundled_patch(app: tauri::AppHandle, patch_folder: String) -> Result<Vec<String>, String> {
+    const PATCH_FILES: [&str; 3] = ["patch_config.json", "encrypted.vcdiff", "decrypted.vcdiff"];
+
+    let src = PathBuf::from(&patch_folder);
+    let name = src
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| format!("Not a patch folder: {}", patch_folder))?
+        .to_string();
+    for f in PATCH_FILES {
+        if !src.join(f).is_file() {
+            return Err(format!("{} is missing {}", name, f));
+        }
+    }
+
+    let project_root = crate::utils::get_project_root(&app);
+    if !project_root.join("src-tauri").join("tauri.conf.json").is_file() {
+        return Err("The bundled patch can only be replaced from a source checkout of the patcher.".to_string());
+    }
+    let bundled_dir = project_root.join("src-tauri").join("assets").join("Patches");
+    std::fs::create_dir_all(&bundled_dir).map_err(|e| format!("{}: {}", bundled_dir.display(), e))?;
+
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let src_canon = canon(&src);
+    let dest = bundled_dir.join(&name);
+    if src_canon == canon(&dest) {
+        return Err("The created patch already is the bundled patch.".to_string());
+    }
+
+    // Copy first, under a temporary name: a failed copy must not leave the
+    // checkout without any bundled patch.
+    let staging = bundled_dir.join(format!(".{}.incoming", name));
+    if staging.exists() {
+        std::fs::remove_dir_all(&staging).map_err(|e| format!("{}: {}", staging.display(), e))?;
+    }
+    if let Err(e) = (|| -> std::io::Result<()> {
+        std::fs::create_dir_all(&staging)?;
+        for f in PATCH_FILES {
+            std::fs::copy(src.join(f), staging.join(f))?;
+        }
+        Ok(())
+    })() {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(format!("Copying {} failed: {}", name, e));
+    }
+
+    // Only folders that are patches go: anything else in there is left alone.
+    let mut replaced = Vec::new();
+    let entries = std::fs::read_dir(&bundled_dir).map_err(|e| format!("{}: {}", bundled_dir.display(), e))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path == staging || !path.is_dir() || !path.join("patch_config.json").is_file() {
+            continue;
+        }
+        std::fs::remove_dir_all(&path).map_err(|e| format!("Removing {} failed: {}", path.display(), e))?;
+        replaced.push(entry.file_name().to_string_lossy().to_string());
+    }
+
+    std::fs::rename(&staging, &dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
+    replaced.sort();
+    Ok(replaced)
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct PatchVersions {
     #[serde(rename = "packVersion")]

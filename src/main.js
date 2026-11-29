@@ -1673,6 +1673,18 @@ function setupUtilities() {
       const btnPublish = document.getElementById('btn-publish-last-patch');
       if (btnPublish) btnPublish.classList.remove('hidden-group');
 
+      // Swap the patch bundled with the app (src-tauri/assets/Patches) for the
+      // new one. patch_versions.json was already updated above.
+      const wantsBundle = document.getElementById('gen-replace-bundled');
+      if (wantsBundle && wantsBundle.checked) {
+        try {
+          const replaced = await invoke("replace_bundled_patch", { patchFolder: finalOutputDir });
+          gLog_fn(msg('log.genpatch.bundledReplaced', { folder: folderName, old: replaced.length ? replaced.join(', ') : '-' }), 'success');
+        } catch (err) {
+          gLog_fn(msg('log.genpatch.bundledFailed', { error: err }), 'warning');
+        }
+      }
+
       const wantsPublish = document.getElementById('gen-publish-library');
       if (wantsPublish && wantsPublish.checked) {
         try {
@@ -3619,6 +3631,7 @@ let appSettings = {
   consoleHeight: 150,
   patchLibraryDir: '',
   publishAfterCreate: false,
+  replaceBundledAfterCreate: false,
   patchCreatorName: '',
   lastPatchPrTitle: '',
   lastPatchPrDescription: '',
@@ -3833,6 +3846,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   });
   document.getElementById('btn-check-packs')?.addEventListener('click', () => checkInstalledPacks({ manual: true }));
   syncToggle('set-publish-after-create', 'gen-publish-library', 'publishAfterCreate');
+  syncToggle('set-replace-bundled-after-create', 'gen-replace-bundled', 'replaceBundledAfterCreate');
 
   // Patch library folder picker, reusing the same select_directory command as
   // every other Browse button.
