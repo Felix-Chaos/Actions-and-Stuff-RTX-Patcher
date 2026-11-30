@@ -466,6 +466,27 @@ fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Writes the pull request description as `notes` and the creator as
+/// `creator` into a library copy of `patch_config.json`. An empty description
+/// removes stale notes from an earlier publish of the same folder.
+fn stamp_patch_notes(config: &Path, notes: &str, creator: &str) -> Result<(), String> {
+    let raw = std::fs::read_to_string(config)
+        .map_err(|e| format!("Could not read {}: {}", config.display(), e))?;
+    let mut cfg: serde_json::Value = serde_json::from_str(raw.trim_start_matches('\u{feff}'))
+        .map_err(|e| format!("Could not parse {}: {}", config.display(), e))?;
+    let obj = cfg
+        .as_object_mut()
+        .ok_or_else(|| format!("{} is not a JSON object.", config.display()))?;
+    if notes.is_empty() {
+        obj.remove("notes");
+    } else {
+        obj.insert("notes".into(), serde_json::Value::String(notes.to_string()));
+    }
+    obj.insert("creator".into(), serde_json::Value::String(creator.to_string()));
+    let out = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
+    std::fs::write(config, out + "\n").map_err(|e| format!("Could not write {}: {}", config.display(), e))
+}
+
 /// Copies a created patch folder into the patch library repo and opens a
 /// pull request for it, returning the PR URL.
 ///
@@ -612,6 +633,9 @@ pub async fn publish_patch_to_library(
 
         copy_dir_all(src, &dest)
             .map_err(|e| format!("Could not copy the patch into the library: {}", e))?;
+        // The pull request text also goes into the catalogue (and from there
+        // into the Discord announcement).
+        stamp_patch_notes(&dest.join("patch_config.json"), description.trim(), &creator)?;
         emit_msg(&app, "genpatch-logs", &log_msg!("log.backend.publish.copied", path = &rel), "info");
 
         run_git(&app, lib, &["add", "--", &rel])?;
@@ -836,4 +860,28 @@ pub async fn prune_patch_cache(app: tauri::AppHandle, keep_slug: String) -> Resu
     }
 
     Ok(removed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn publish_writes_notes_and_creator_into_the_library_config() {
+        let dir = std::env::temp_dir().join(format!("asrtx_stamp_notes_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = dir.join("patch_config.json");
+        std::fs::write(&cfg, "\u{feff}{\"packVersion\":\"v1.13.0\",\"patchVersion\":\"1.0\",\"notes\":\"old\"}").unwrap();
+
+        stamp_patch_notes(&cfg, "1.13 Patch Beta\n- harness fix reverted", "J4vl3r6003").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&cfg).unwrap()).unwrap();
+        assert_eq!(v["notes"], "1.13 Patch Beta\n- harness fix reverted");
+        assert_eq!(v["creator"], "J4vl3r6003");
+        assert_eq!(v["packVersion"], "v1.13.0");
+
+        stamp_patch_notes(&cfg, "", "J4vl3r6003").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&cfg).unwrap()).unwrap();
+        assert!(v.get("notes").is_none(), "an empty description drops stale notes");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }
