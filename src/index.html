@@ -526,6 +526,14 @@
                       <input type="text" id="gen-hotpatch-base" class="custom-input" placeholder="e.g. 1.11.1" data-i18n-placeholder="tabUtils.genpatch.hotpatchBasePlaceholder" style="width: 100%;" />
                     </div>
                     <div style="display: flex; align-items: center; justify-content: space-between; padding: 6px 0;">
+                      <span style="font-size: 0.85rem; color: #ffffff; font-weight: 500;" data-i18n="tabUtils.genpatch.channel">Patch type</span>
+                      <select id="gen-patch-channel" class="custom-input" style="width: auto; min-width: 140px;">
+                        <option value="stable" data-i18n="tabUtils.genpatch.channelStable">Normal</option>
+                        <option value="beta" data-i18n="tabUtils.genpatch.channelBeta">Beta</option>
+                        <option value="alpha" data-i18n="tabUtils.genpatch.channelAlpha">Alpha</option>
+                      </select>
+                    </div>
+                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 6px 0;">
                       <span style="font-size: 0.85rem; color: #ffffff; font-weight: 500;" data-i18n="tabUtils.genpatch.publishToLibrary">Also open a Patch Library pull request</span>
                       <label class="mc-toggle" style="margin-left: 0;">
                         <input type="checkbox" id="gen-publish-library" />
