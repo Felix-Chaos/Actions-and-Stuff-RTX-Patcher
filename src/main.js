@@ -1542,12 +1542,9 @@ function setupUtilities() {
               gLog_fn(msg('log.genpatch.injectBaselineFailed', { error: e }), "warning");
           }
 
-          gLog_fn(msg('log.genpatch.injectingVersioned'));
-          try {
-              await invoke("inject_custom_manifest_to_target", { targetDir: patchedDir, packVer: packVer, patchVer: patchVer, identitySourceDir: encryptedDir });
-          } catch (e) {
-              gLog_fn(msg('log.genpatch.injectVersionedFailed', { error: e }), "warning");
-          }
+          // The versioned manifest goes into the temp copy of the Patched Dir
+          // (after prepare_patch_target below), so the author's own RTX folder
+          // keeps its manifest and .lang files.
       }
 
       // Step 1: Compress the Encrypted (Marketplace) source → encrypted.vcdiff source
@@ -1582,11 +1579,25 @@ function setupUtilities() {
         tempTargetDir: tempTargetDir
       });
 
+      if (injectManifest) {
+          gLog_fn(msg('log.genpatch.injectingVersioned'));
+          try {
+              await invoke("inject_custom_manifest_to_target", { targetDir: tempTargetDir, packVer: packVer, patchVer: patchVer, identitySourceDir: encryptedDir });
+          } catch (e) {
+              gLog_fn(msg('log.genpatch.injectVersionedFailed', { error: e }), "warning");
+          }
+      }
+
       // With encryption there are two targets, both made from the temp copy
       // only. The decrypted patch leads to the plain pack with its .brarchive
       // files built; the encrypted patch to that same pack, encrypted.
+      // The unencrypted target gets the RTX pack's own uuid, so it never
+      // collides with the purchased A&S; the encrypted one keeps the
+      // Marketplace uuid the game finds its key through.
+      let marketplaceIds = null;
       if (encryptTarget) {
         await invoke("build_patch_target_archives", { targetDir: tempTargetDir });
+        marketplaceIds = await invoke("set_manifest_identity", { targetDir: tempTargetDir, uuids: null });
       }
 
       await invoke("pack_folder", { folderPath: tempTargetDir, outputZip: tgtZip });
@@ -1596,6 +1607,7 @@ function setupUtilities() {
       // signatures.json holds the manifest hash.
       const encTgtZip = encryptTarget ? outputDir + "/_temp_target_enc.zip" : tgtZip;
       if (encryptTarget) {
+        await invoke("set_manifest_identity", { targetDir: tempTargetDir, uuids: marketplaceIds });
         await invoke("encrypt_patch_target", { targetDir: tempTargetDir });
         await invoke("pack_folder", { folderPath: tempTargetDir, outputZip: encTgtZip });
         gLog_fn(msg('log.genpatch.encTargetReady'));

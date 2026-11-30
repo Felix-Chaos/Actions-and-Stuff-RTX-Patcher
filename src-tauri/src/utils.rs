@@ -521,6 +521,42 @@ pub fn get_install_target_paths() -> Vec<PathBuf> {
     paths
 }
 
+/// Header uuid the RTX template gives a patched pack (the unencrypted variant).
+const RTX_PACK_UUID: &str = "b47620d0-4e49-4e34-8175-4adfddb8a2d8";
+/// Header uuid of the Marketplace Actions & Stuff, kept by the encrypted variant.
+const ANS_MARKETPLACE_UUID: &str = "2cf066eb-1254-4b7d-affb-80fe3216b18c";
+
+/// Whether `dir` holds an Actions & Stuff RTX pack, judged by its manifest:
+/// the RTX uuid, or the Marketplace A&S uuid with "RTX" in the pack's name
+/// (so a plain copy of A&S itself is never offered for deletion). The name
+/// may be a `pack.name` key, then it is read from `texts/en_US.lang`.
+pub fn is_rtx_pack_by_manifest(dir: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(dir.join("manifest.json")) else {
+        return false;
+    };
+    let Ok(manifest) = serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')) else {
+        return false;
+    };
+    let uuid = manifest["header"]["uuid"].as_str().unwrap_or("").to_lowercase();
+    if uuid == RTX_PACK_UUID {
+        return true;
+    }
+    if uuid != ANS_MARKETPLACE_UUID {
+        return false;
+    }
+    let mut name = manifest["header"]["name"].as_str().unwrap_or("").to_string();
+    if name == "pack.name" {
+        name = std::fs::read_to_string(dir.join("texts").join("en_US.lang"))
+            .ok()
+            .and_then(|lang| {
+                lang.lines()
+                    .find_map(|l| l.strip_prefix("pack.name=").map(|v| v.split('\t').next().unwrap_or("").to_string()))
+            })
+            .unwrap_or_default();
+    }
+    name.contains("RTX")
+}
+
 // Helper: scan a com.mojang directory for cleanable packs matching prefixes
 pub fn scan_cleanable_packs_in_mojang(mojang_path: &Path) -> Vec<PathBuf> {
     let mut results = Vec::new();
@@ -546,8 +582,11 @@ pub fn scan_cleanable_packs_in_mojang(mojang_path: &Path) -> Vec<PathBuf> {
                 if entry.path().is_dir() {
                     if let Some(name) = entry.file_name().to_str() {
                         let lower_name = name.to_lowercase();
+                        // * Copies Minecraft makes (e.g. into a world) keep the
+                        // manifest but not the folder name, so check both.
                         let matches = prefixes.iter().any(|prefix| lower_name.starts_with(prefix))
-                            || lower_name.ends_with(PATCHED_SUFFIX);
+                            || lower_name.ends_with(PATCHED_SUFFIX)
+                            || is_rtx_pack_by_manifest(&entry.path());
                         if matches {
                             results.push(entry.path());
                         }
@@ -1173,6 +1212,27 @@ mod tests {
         assert_eq!(get_manifest_version(&dir).as_deref(), Some("1.1.65"));
         std::fs::write(&m, r#"{"header":{"uuid":"x"}}"#).unwrap();
         assert_eq!(get_manifest_version(&dir), None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cleaner_knows_rtx_packs_by_manifest_but_spares_plain_ans() {
+        let dir = std::env::temp_dir().join(format!("asrtx_rtx_by_manifest_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("texts")).unwrap();
+        let m = dir.join("manifest.json");
+        let lang = dir.join("texts").join("en_US.lang");
+
+        std::fs::write(&m, format!(r#"{{"header":{{"uuid":"{}","name":"x"}}}}"#, RTX_PACK_UUID)).unwrap();
+        assert!(is_rtx_pack_by_manifest(&dir));
+
+        std::fs::write(&m, format!(r#"{{"header":{{"uuid":"{}","name":"pack.name"}}}}"#, ANS_MARKETPLACE_UUID)).unwrap();
+        std::fs::write(&lang, "pack.name=§eActions & Stuff §dRTX §b1.13.0\t#\n").unwrap();
+        assert!(is_rtx_pack_by_manifest(&dir));
+        std::fs::write(&lang, "pack.name=Actions & Stuff\t#\n").unwrap();
+        assert!(!is_rtx_pack_by_manifest(&dir), "plain A&S copy must not be cleaned");
+
+        std::fs::write(&m, r#"{"header":{"uuid":"00000000-0000-0000-0000-000000000000","name":"RTX"}}"#).unwrap();
+        assert!(!is_rtx_pack_by_manifest(&dir));
         std::fs::remove_dir_all(&dir).ok();
     }
 

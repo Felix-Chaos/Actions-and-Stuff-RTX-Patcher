@@ -1798,6 +1798,15 @@ fn merge_pack_settings(template: &mut serde_json::Value, pack: &serde_json::Valu
             header.insert("min_engine_version".to_string(), engine.clone());
         }
     }
+
+    // Subpack folder names change between A&S versions (1.12 renamed them to
+    // SP0..SP2). A folder_name that does not exist loads nothing, silently, so
+    // the target must list the pack's own subpacks.
+    if let Some(subpacks) = pack.get("subpacks").filter(|s| s.as_array().is_some_and(|a| !a.is_empty())) {
+        if let Some(obj) = template.as_object_mut() {
+            obj.insert("subpacks".to_string(), subpacks.clone());
+        }
+    }
 }
 
 /// Texts the template's own settings use that A&S's .lang files lack.
@@ -1823,6 +1832,7 @@ mod manifest_tests {
         });
         let pack = json!({
             "header": { "min_engine_version": "1.26.40" },
+            "subpacks": [ { "folder_name": "SP0", "name": "Custom" } ],
             "settings": [
                 { "type": "dropdown", "name": "a:new", "text": "new" },
                 { "type": "toggle", "name": "a:old", "text": "old, updated" }
@@ -1838,6 +1848,7 @@ mod manifest_tests {
         assert_eq!(names, ["label", "a:new", "a:old", "a:light"]);
         assert_eq!(template["settings"][2]["text"], "old, updated");
         assert_eq!(template["header"]["min_engine_version"], "1.26.40");
+        assert_eq!(template["subpacks"][0]["folder_name"], "SP0");
     }
 
     #[test]
@@ -1847,6 +1858,53 @@ mod manifest_tests {
         merge_pack_settings(&mut template, &json!({ "header": { "min_engine_version": "9" } }));
         assert_eq!(template, before);
     }
+}
+
+/// Sets the header and module uuids of `target_dir`'s manifest.json and
+/// returns the previous ones `[header, module]`, so they can be put back.
+/// Without `uuids` the RTX template's own identity is used.
+///
+/// Create Patch gives the unencrypted target that identity: with the
+/// Marketplace pack's uuid it would collide with the purchased A&S. The
+/// encrypted target keeps the Marketplace uuid, since the game finds its key
+/// through it, so the caller restores it before encrypting.
+#[tauri::command]
+pub fn set_manifest_identity(
+    app: tauri::AppHandle,
+    target_dir: String,
+    uuids: Option<Vec<String>>,
+) -> Result<Vec<String>, String> {
+    let uuids = match uuids {
+        Some(u) if u.len() == 2 => u,
+        Some(_) => return Err("Expected a header and a module uuid.".to_string()),
+        None => {
+            let template = resolve_asset_path(&app, "assets/resources/manifest.json")?;
+            let t: serde_json::Value = serde_json::from_str(
+                &std::fs::read_to_string(&template).map_err(|e| format!("Failed to read custom manifest: {}", e))?,
+            )
+            .map_err(|e| format!("Failed to parse custom manifest: {}", e))?;
+            let header = t["header"]["uuid"].as_str().ok_or("Custom manifest has no header uuid")?;
+            let module = t["modules"][0]["uuid"].as_str().ok_or("Custom manifest has no module uuid")?;
+            vec![header.to_string(), module.to_string()]
+        }
+    };
+
+    let path = Path::new(&target_dir).join("manifest.json");
+    let mut m: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&path).map_err(|e| format!("{}: {}", path.display(), e))?,
+    )
+    .map_err(|e| format!("{}: {}", path.display(), e))?;
+    let previous = vec![
+        m["header"]["uuid"].as_str().unwrap_or_default().to_string(),
+        m["modules"][0]["uuid"].as_str().unwrap_or_default().to_string(),
+    ];
+    m["header"]["uuid"] = serde_json::Value::String(uuids[0].clone());
+    if m["modules"][0].is_object() {
+        m["modules"][0]["uuid"] = serde_json::Value::String(uuids[1].clone());
+    }
+    let out = serde_json::to_string_pretty(&m).map_err(|e| e.to_string())?;
+    std::fs::write(&path, out).map_err(|e| format!("{}: {}", path.display(), e))?;
+    Ok(previous)
 }
 
 #[tauri::command]
@@ -1863,21 +1921,35 @@ pub async fn inject_custom_manifest_to_target(
     identity_source_dir: Option<String>,
 ) -> Result<(), String> {
     let resource_manifest = resolve_asset_path(&app, "assets/resources/manifest.json")?;
+    inject_custom_manifest_impl(
+        &resource_manifest,
+        Path::new(&target_dir),
+        identity_source_dir.as_deref().map(Path::new),
+        &pack_ver,
+        &patch_ver,
+    )
+}
 
+/// [`inject_custom_manifest_to_target`] without the app handle: writes the
+/// custom manifest built from `resource_manifest` into `target_path` and, with
+/// both versions given, renames the pack in its .lang files.
+pub(crate) fn inject_custom_manifest_impl(
+    resource_manifest: &Path,
+    target_path: &Path,
+    identity_source: Option<&Path>,
+    pack_ver: &str,
+    patch_ver: &str,
+) -> Result<(), String> {
     if !resource_manifest.exists() {
         return Err("Custom manifest not found in resources".to_string());
     }
 
-    let target_path = std::path::Path::new(&target_dir);
-    let identity_path = identity_source_dir
-        .as_deref()
-        .map(std::path::Path::new)
-        .unwrap_or(target_path);
-    let modified_content = build_manifest_json(&resource_manifest, identity_path, &pack_ver, &patch_ver)?;
+    let identity_path = identity_source.unwrap_or(target_path);
+    let modified_content = build_manifest_json(resource_manifest, identity_path, pack_ver, patch_ver)?;
     std::fs::write(target_path.join("manifest.json"), modified_content)
         .map_err(|e| format!("Failed to write modified manifest: {}", e))?;
 
-    let texts_path = std::path::Path::new(&target_dir).join("texts");
+    let texts_path = target_path.join("texts");
     if texts_path.exists() && !pack_ver.is_empty() && !patch_ver.is_empty() {
         if let Ok(entries) = std::fs::read_dir(&texts_path) {
             for entry in entries.filter_map(Result::ok) {

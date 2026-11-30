@@ -61,6 +61,7 @@ pub fn run() {
             build_patch_target_archives,
             encrypt_patch_target,
             replace_bundled_patch,
+            set_manifest_identity,
             get_patch_versions,
             save_patch_versions,
             load_settings,
