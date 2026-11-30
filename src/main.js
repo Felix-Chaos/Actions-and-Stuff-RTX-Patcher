@@ -1050,7 +1050,9 @@ function updatePatchVersionsList(asVersion) {
     const ver = c.patchVersion || "1.0";
     const opt = document.createElement('option');
     opt.value = ver;
-    opt.innerText = `${t('tabPatcher.version.patchItem', { version: ver })} ${patchAvailabilityLabel(c)}`;
+    const testing = patchChannelHint(c);
+    opt.innerText = `${t('tabPatcher.version.patchItem', { version: ver })} ${patchAvailabilityLabel(c)}${testing ? ' ⓘ' : ''}`;
+    if (testing) opt.title = testing;
     patchSelect.appendChild(opt);
   });
   if (previous && Array.from(patchSelect.options).some(o => o.value === previous)) {
@@ -1078,6 +1080,20 @@ function isNeededVariantCached(config) {
   const variant = config.patches && config.patches[key];
   if (!(variant && typeof variant === 'object' && variant.url)) return true; // nothing to download
   return !!(config.slug && cachedPatchVariants.get(config.slug)?.has(key));
+}
+
+// "alpha", "beta" or "stable", by the same rule as the patch library: an
+// explicit channel wins, then the beta flag, then a 0.x patch counts as beta.
+function patchChannel(config) {
+  if (!config) return 'stable';
+  if (['alpha', 'beta', 'stable'].includes(config.channel)) return config.channel;
+  if (typeof config.beta === 'boolean') return config.beta ? 'beta' : 'stable';
+  return /^v?0(\.|$)/i.test(String(config.patchVersion || '1.0')) ? 'beta' : 'stable';
+}
+
+function patchChannelHint(config) {
+  const ch = patchChannel(config);
+  return ch === 'stable' ? '' : t(ch === 'alpha' ? 'tabPatcher.version.testingAlpha' : 'tabPatcher.version.testingBeta');
 }
 
 function patchAvailabilityLabel(config) {
@@ -1123,6 +1139,16 @@ function updateSelectedPatchAvailability() {
         ? t('tabPatcher.version.willBeDownloadedSize', { mb })
         : t('tabPatcher.version.willBeDownloaded');
       hint.innerHTML = `<span style="color:#e0b050;">${text}</span>`;
+    }
+    // Beta/alpha: just a small info icon, the tooltip says why.
+    const testing = config ? patchChannelHint(config) : '';
+    if (testing) {
+      const info = document.createElement('i');
+      info.className = 'fas fa-circle-info patch-testing-info';
+      info.title = testing;
+      info.setAttribute('aria-label', testing);
+      info.style.cssText = 'margin-left:6px; color:#e0b050; cursor:help;';
+      hint.appendChild(info);
     }
   }
 
@@ -1514,6 +1540,7 @@ function setupUtilities() {
     const encryptTarget = document.getElementById('gen-encrypt-target').checked;
     const hotpatch = document.getElementById('gen-hotpatch').checked;
     const hotpatchBase = document.getElementById('gen-hotpatch-base').value.trim().replace(/^v/i, '');
+    const patchChannelChoice = document.getElementById('gen-patch-channel')?.value || 'stable';
 
     if (!patchedDir || !decryptedDir || !encryptedDir || !outputDir) {
       await showAlert(t('tabUtils.genpatch.alerts.missingPaths'));
@@ -1662,6 +1689,14 @@ function setupUtilities() {
       if (hotpatch) {
           configData.hotpatch = true;
           if (hotpatchBase) configData.basedOn = `v${hotpatchBase}`;
+      }
+      // Beta and alpha patches show an info icon in the patch list and are
+      // announced as such. `beta` stays true for alpha for older readers.
+      if (patchChannelChoice === 'beta' || patchChannelChoice === 'alpha') {
+          configData.channel = patchChannelChoice;
+          configData.beta = true;
+      } else {
+          configData.beta = false;
       }
       await invoke("write_text_file", { path: configPath, content: JSON.stringify(configData, null, 4) });
       gLog_fn(msg('log.genpatch.configCreated'));

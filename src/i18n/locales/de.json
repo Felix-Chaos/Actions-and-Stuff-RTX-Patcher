@@ -48,6 +48,8 @@
       },
       "includedWithApp": "📦 In der App enthalten",
       "downloadedOffline": "✅ Heruntergeladen, offline verfügbar",
+      "testingBeta": "Beta-Patch: kann noch optische Fehler haben.",
+      "testingAlpha": "Alpha-Patch: früher Testbuild, kann Probleme haben.",
       "willBeDownloaded": "⬇️ Wird heruntergeladen",
       "willBeDownloadedSize": "⬇️ Wird heruntergeladen ({mb} MB)"
     },
