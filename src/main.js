@@ -1542,12 +1542,9 @@ function setupUtilities() {
               gLog_fn(msg('log.genpatch.injectBaselineFailed', { error: e }), "warning");
           }
 
-          gLog_fn(msg('log.genpatch.injectingVersioned'));
-          try {
-              await invoke("inject_custom_manifest_to_target", { targetDir: patchedDir, packVer: packVer, patchVer: patchVer, identitySourceDir: encryptedDir });
-          } catch (e) {
-              gLog_fn(msg('log.genpatch.injectVersionedFailed', { error: e }), "warning");
-          }
+          // The versioned manifest goes into the temp copy of the Patched Dir
+          // (after prepare_patch_target below), so the author's own RTX folder
+          // keeps its manifest and .lang files.
       }
 
       // Step 1: Compress the Encrypted (Marketplace) source → encrypted.vcdiff source
@@ -1582,11 +1579,25 @@ function setupUtilities() {
         tempTargetDir: tempTargetDir
       });
 
+      if (injectManifest) {
+          gLog_fn(msg('log.genpatch.injectingVersioned'));
+          try {
+              await invoke("inject_custom_manifest_to_target", { targetDir: tempTargetDir, packVer: packVer, patchVer: patchVer, identitySourceDir: encryptedDir });
+          } catch (e) {
+              gLog_fn(msg('log.genpatch.injectVersionedFailed', { error: e }), "warning");
+          }
+      }
+
       // With encryption there are two targets, both made from the temp copy
       // only. The decrypted patch leads to the plain pack with its .brarchive
       // files built; the encrypted patch to that same pack, encrypted.
+      // The unencrypted target gets the RTX pack's own uuid, so it never
+      // collides with the purchased A&S; the encrypted one keeps the
+      // Marketplace uuid the game finds its key through.
+      let marketplaceIds = null;
       if (encryptTarget) {
         await invoke("build_patch_target_archives", { targetDir: tempTargetDir });
+        marketplaceIds = await invoke("set_manifest_identity", { targetDir: tempTargetDir, uuids: null });
       }
 
       await invoke("pack_folder", { folderPath: tempTargetDir, outputZip: tgtZip });
@@ -1596,6 +1607,7 @@ function setupUtilities() {
       // signatures.json holds the manifest hash.
       const encTgtZip = encryptTarget ? outputDir + "/_temp_target_enc.zip" : tgtZip;
       if (encryptTarget) {
+        await invoke("set_manifest_identity", { targetDir: tempTargetDir, uuids: marketplaceIds });
         await invoke("encrypt_patch_target", { targetDir: tempTargetDir });
         await invoke("pack_folder", { folderPath: tempTargetDir, outputZip: encTgtZip });
         gLog_fn(msg('log.genpatch.encTargetReady'));
@@ -1672,6 +1684,18 @@ function setupUtilities() {
       lastCreatedPatchFolder = finalOutputDir;
       const btnPublish = document.getElementById('btn-publish-last-patch');
       if (btnPublish) btnPublish.classList.remove('hidden-group');
+
+      // Swap the patch bundled with the app (src-tauri/assets/Patches) for the
+      // new one. patch_versions.json was already updated above.
+      const wantsBundle = document.getElementById('gen-replace-bundled');
+      if (wantsBundle && wantsBundle.checked) {
+        try {
+          const replaced = await invoke("replace_bundled_patch", { patchFolder: finalOutputDir });
+          gLog_fn(msg('log.genpatch.bundledReplaced', { folder: folderName, old: replaced.length ? replaced.join(', ') : '-' }), 'success');
+        } catch (err) {
+          gLog_fn(msg('log.genpatch.bundledFailed', { error: err }), 'warning');
+        }
+      }
 
       const wantsPublish = document.getElementById('gen-publish-library');
       if (wantsPublish && wantsPublish.checked) {
@@ -3619,6 +3643,7 @@ let appSettings = {
   consoleHeight: 150,
   patchLibraryDir: '',
   publishAfterCreate: false,
+  replaceBundledAfterCreate: false,
   patchCreatorName: '',
   lastPatchPrTitle: '',
   lastPatchPrDescription: '',
@@ -3833,6 +3858,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   });
   document.getElementById('btn-check-packs')?.addEventListener('click', () => checkInstalledPacks({ manual: true }));
   syncToggle('set-publish-after-create', 'gen-publish-library', 'publishAfterCreate');
+  syncToggle('set-replace-bundled-after-create', 'gen-replace-bundled', 'replaceBundledAfterCreate');
 
   // Patch library folder picker, reusing the same select_directory command as
   // every other Browse button.

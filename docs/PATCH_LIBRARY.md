@@ -142,6 +142,12 @@ happening for other reasons: `git rm -r` the old folder, copy a newer one in, an
 version is already in the library. `tauri.conf.json` needs no change; its `assets/**/*` glob picks
 up whatever is present.
 
+Create Patch can do the swap for you: turn on **Make it the patch bundled with the app** (or
+**Make each created patch the bundled patch** in App Settings). After a successful run it replaces
+every patch folder in `src-tauri/assets/Patches` with the new one and `patch_versions.json` already
+holds its versions. It only works in a source checkout and commits nothing, so review and commit
+the swap yourself.
+
 > [!WARNING]
 > Never bundle more than one patch folder. That is what made the installer 254 MB.
 

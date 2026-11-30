@@ -99,6 +99,8 @@
       "configCreated": "  ✓ patch_config.json erstellt",
       "allDone": "✅ Alle Patches erfolgreich erstellt in: {path}",
       "summary": "   Pack: {pack}  |  Patch: {patch}",
+      "bundledReplaced": "  ✓ {folder} ist jetzt der mit der App ausgelieferte Patch (ersetzt: {old}). src-tauri/assets/Patches committen, um ihn auszuliefern.",
+      "bundledFailed": "  ⚠ Der mitgelieferte Patch wurde nicht ersetzt: {error}",
       "failed": "❌ Patch-Erstellung fehlgeschlagen: {error}"
     },
     "brarchive": {
@@ -447,6 +449,7 @@
       "hotpatchBaseLabel": "Erstellt aus dem RTX-Patch für A&S",
       "hotpatchBasePlaceholder": "z. B. 1.11.1",
       "publishToLibrary": "Zusätzlich einen Pull Request für die Patch-Bibliothek öffnen",
+      "replaceBundled": "Als mit der App ausgelieferten Patch verwenden",
       "createPatchesBtn": "Patches erstellen",
       "publishBtn": "Pull Request für erstellten Patch öffnen",
       "console": {
@@ -517,7 +520,8 @@
       "heading": "Patch-Creator-Standardoptionen",
       "description": "Beim Veröffentlichen wird ein erstellter Patch in deinen lokalen Klon der Patch-Bibliothek kopiert und ein Pull Request dafür geöffnet. Nach dem Mergen erhält ihn jeder innerhalb einer Minute, ganz ohne Patcher-Update. Erfordert ein eingerichtetes Git und die GitHub CLI (<code>gh</code>).",
       "repoFolderLabel": "Patch-Bibliotheks-Repository-Ordner",
-      "publishAfterCreate": "Nach dem Erstellen eines Patches veröffentlichen"
+      "publishAfterCreate": "Nach dem Erstellen eines Patches veröffentlichen",
+      "replaceBundledAfterCreate": "Jeden erstellten Patch als mitgelieferten Patch verwenden"
     },
     "diagnostics": {
       "heading": "Diagnose & Tests",

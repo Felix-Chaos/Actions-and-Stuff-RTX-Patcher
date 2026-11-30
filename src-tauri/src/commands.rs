@@ -1725,6 +1725,14 @@ fn build_manifest_json(
     }
 
     if !pack_ver.is_empty() && !patch_ver.is_empty() {
+        // Versioned = Create Patch's patched target only. The unversioned
+        // baseline must stay byte-identical: it is the xdelta source.
+        if let Some(pack_val) = std::fs::read_to_string(identity_source_dir.join("manifest.json"))
+            .ok()
+            .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+        {
+            merge_pack_settings(&mut val, &pack_val);
+        }
         if let Some(header_obj) = val.get_mut("header").and_then(|h| h.as_object_mut()) {
             let formatted_name = format!(
                 "§eActions & Stuff §dRTX §b{} §5V{}",
@@ -1747,6 +1755,158 @@ fn build_manifest_json(
     serde_json::to_string_pretty(&val).map_err(|e| format!("Failed to serialize custom manifest: {}", e))
 }
 
+/// Gives the patched target the settings of the A&S version it is built from,
+/// so new A&S options (e.g. 1.13's Holstered Weapons) appear without editing
+/// the template. The template's own entries stay around them: its label first,
+/// then every A&S setting in A&S order, then the template's other settings
+/// (RTX-only ones such as Dynamic Lighting) that A&S does not have. A&S's
+/// `min_engine_version` is taken too, since its settings may need it.
+/// Settings A&S marks as RTX-incompatible stay: their text says so in game.
+fn merge_pack_settings(template: &mut serde_json::Value, pack: &serde_json::Value) {
+    let Some(pack_settings) = pack.get("settings").and_then(|s| s.as_array()) else {
+        return;
+    };
+    if pack_settings.is_empty() {
+        return;
+    }
+    let name_of = |s: &serde_json::Value| s.get("name").and_then(|n| n.as_str()).map(String::from);
+    let pack_names: std::collections::HashSet<String> = pack_settings.iter().filter_map(name_of).collect();
+
+    let own: Vec<serde_json::Value> = template
+        .get("settings")
+        .and_then(|s| s.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let (labels, others): (Vec<_>, Vec<_>) = own
+        .into_iter()
+        .partition(|s| s.get("type").and_then(|t| t.as_str()) == Some("label"));
+    let extra = others
+        .into_iter()
+        .filter(|s| name_of(s).is_some_and(|n| !pack_names.contains(&n)));
+
+    let merged: Vec<serde_json::Value> = labels
+        .into_iter()
+        .chain(pack_settings.iter().cloned())
+        .chain(extra)
+        .collect();
+    if let Some(obj) = template.as_object_mut() {
+        obj.insert("settings".to_string(), serde_json::Value::Array(merged));
+    }
+
+    if let Some(engine) = pack.get("header").and_then(|h| h.get("min_engine_version")) {
+        if let Some(header) = template.get_mut("header").and_then(|h| h.as_object_mut()) {
+            header.insert("min_engine_version".to_string(), engine.clone());
+        }
+    }
+
+    // Subpack folder names change between A&S versions (1.12 renamed them to
+    // SP0..SP2). A folder_name that does not exist loads nothing, silently, so
+    // the target must list the pack's own subpacks.
+    if let Some(subpacks) = pack.get("subpacks").filter(|s| s.as_array().is_some_and(|a| !a.is_empty())) {
+        if let Some(obj) = template.as_object_mut() {
+            obj.insert("subpacks".to_string(), subpacks.clone());
+        }
+    }
+}
+
+/// Texts the template's own settings use that A&S's .lang files lack.
+const TEMPLATE_SETTING_TEXTS: [(&str, &str); 2] = [
+    ("text.oreville_ans.rtx", "§dRTX Settings"),
+    ("text.oreville_ans.dynamic", "Dynamic Lighting"),
+];
+
+#[cfg(test)]
+mod manifest_tests {
+    use super::merge_pack_settings;
+    use serde_json::json;
+
+    #[test]
+    fn target_gets_the_packs_settings_around_the_templates_own() {
+        let mut template = json!({
+            "header": { "min_engine_version": "1.26.10" },
+            "settings": [
+                { "type": "label", "text": "text.oreville_ans.rtx" },
+                { "type": "toggle", "name": "a:old", "text": "old" },
+                { "type": "toggle", "name": "a:light", "text": "text.oreville_ans.dynamic" }
+            ]
+        });
+        let pack = json!({
+            "header": { "min_engine_version": "1.26.40" },
+            "subpacks": [ { "folder_name": "SP0", "name": "Custom" } ],
+            "settings": [
+                { "type": "dropdown", "name": "a:new", "text": "new" },
+                { "type": "toggle", "name": "a:old", "text": "old, updated" }
+            ]
+        });
+        merge_pack_settings(&mut template, &pack);
+        let names: Vec<String> = template["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.get("name").and_then(|n| n.as_str()).unwrap_or("label").to_string())
+            .collect();
+        assert_eq!(names, ["label", "a:new", "a:old", "a:light"]);
+        assert_eq!(template["settings"][2]["text"], "old, updated");
+        assert_eq!(template["header"]["min_engine_version"], "1.26.40");
+        assert_eq!(template["subpacks"][0]["folder_name"], "SP0");
+    }
+
+    #[test]
+    fn a_pack_without_settings_leaves_the_template_alone() {
+        let mut template = json!({ "header": { "min_engine_version": "1.26.10" }, "settings": [ { "type": "label", "text": "x" } ] });
+        let before = template.clone();
+        merge_pack_settings(&mut template, &json!({ "header": { "min_engine_version": "9" } }));
+        assert_eq!(template, before);
+    }
+}
+
+/// Sets the header and module uuids of `target_dir`'s manifest.json and
+/// returns the previous ones `[header, module]`, so they can be put back.
+/// Without `uuids` the RTX template's own identity is used.
+///
+/// Create Patch gives the unencrypted target that identity: with the
+/// Marketplace pack's uuid it would collide with the purchased A&S. The
+/// encrypted target keeps the Marketplace uuid, since the game finds its key
+/// through it, so the caller restores it before encrypting.
+#[tauri::command]
+pub fn set_manifest_identity(
+    app: tauri::AppHandle,
+    target_dir: String,
+    uuids: Option<Vec<String>>,
+) -> Result<Vec<String>, String> {
+    let uuids = match uuids {
+        Some(u) if u.len() == 2 => u,
+        Some(_) => return Err("Expected a header and a module uuid.".to_string()),
+        None => {
+            let template = resolve_asset_path(&app, "assets/resources/manifest.json")?;
+            let t: serde_json::Value = serde_json::from_str(
+                &std::fs::read_to_string(&template).map_err(|e| format!("Failed to read custom manifest: {}", e))?,
+            )
+            .map_err(|e| format!("Failed to parse custom manifest: {}", e))?;
+            let header = t["header"]["uuid"].as_str().ok_or("Custom manifest has no header uuid")?;
+            let module = t["modules"][0]["uuid"].as_str().ok_or("Custom manifest has no module uuid")?;
+            vec![header.to_string(), module.to_string()]
+        }
+    };
+
+    let path = Path::new(&target_dir).join("manifest.json");
+    let mut m: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&path).map_err(|e| format!("{}: {}", path.display(), e))?,
+    )
+    .map_err(|e| format!("{}: {}", path.display(), e))?;
+    let previous = vec![
+        m["header"]["uuid"].as_str().unwrap_or_default().to_string(),
+        m["modules"][0]["uuid"].as_str().unwrap_or_default().to_string(),
+    ];
+    m["header"]["uuid"] = serde_json::Value::String(uuids[0].clone());
+    if m["modules"][0].is_object() {
+        m["modules"][0]["uuid"] = serde_json::Value::String(uuids[1].clone());
+    }
+    let out = serde_json::to_string_pretty(&m).map_err(|e| e.to_string())?;
+    std::fs::write(&path, out).map_err(|e| format!("{}: {}", path.display(), e))?;
+    Ok(previous)
+}
+
 #[tauri::command]
 pub async fn inject_custom_manifest_to_target(
     app: tauri::AppHandle,
@@ -1761,21 +1921,35 @@ pub async fn inject_custom_manifest_to_target(
     identity_source_dir: Option<String>,
 ) -> Result<(), String> {
     let resource_manifest = resolve_asset_path(&app, "assets/resources/manifest.json")?;
+    inject_custom_manifest_impl(
+        &resource_manifest,
+        Path::new(&target_dir),
+        identity_source_dir.as_deref().map(Path::new),
+        &pack_ver,
+        &patch_ver,
+    )
+}
 
+/// [`inject_custom_manifest_to_target`] without the app handle: writes the
+/// custom manifest built from `resource_manifest` into `target_path` and, with
+/// both versions given, renames the pack in its .lang files.
+pub(crate) fn inject_custom_manifest_impl(
+    resource_manifest: &Path,
+    target_path: &Path,
+    identity_source: Option<&Path>,
+    pack_ver: &str,
+    patch_ver: &str,
+) -> Result<(), String> {
     if !resource_manifest.exists() {
         return Err("Custom manifest not found in resources".to_string());
     }
 
-    let target_path = std::path::Path::new(&target_dir);
-    let identity_path = identity_source_dir
-        .as_deref()
-        .map(std::path::Path::new)
-        .unwrap_or(target_path);
-    let modified_content = build_manifest_json(&resource_manifest, identity_path, &pack_ver, &patch_ver)?;
+    let identity_path = identity_source.unwrap_or(target_path);
+    let modified_content = build_manifest_json(resource_manifest, identity_path, pack_ver, patch_ver)?;
     std::fs::write(target_path.join("manifest.json"), modified_content)
         .map_err(|e| format!("Failed to write modified manifest: {}", e))?;
 
-    let texts_path = std::path::Path::new(&target_dir).join("texts");
+    let texts_path = target_path.join("texts");
     if texts_path.exists() && !pack_ver.is_empty() && !patch_ver.is_empty() {
         if let Ok(entries) = std::fs::read_dir(&texts_path) {
             for entry in entries.filter_map(Result::ok) {
@@ -1802,6 +1976,12 @@ pub async fn inject_custom_manifest_to_target(
                             } else {
                                 new_lang.push_str(line);
                                 new_lang.push('\n');
+                            }
+                        }
+                        for (key, text) in TEMPLATE_SETTING_TEXTS {
+                            let prefix = format!("{}=", key);
+                            if !lang_content.lines().any(|l| l.starts_with(&prefix)) {
+                                new_lang.push_str(&format!("{}{}\n", prefix, text));
                             }
                         }
                         let _ = std::fs::write(&path, new_lang);
@@ -2034,6 +2214,77 @@ pub async fn encrypt_patch_target(app: tauri::AppHandle, target_dir: String) -> 
         let _ = (app, target_dir);
         Err("Encrypting a patch target is not available in this build.".to_string())
     }
+}
+
+/// Makes a created patch the one bundled with the app: swaps every patch folder
+/// in the checkout's `src-tauri/assets/Patches` for `patch_folder`, so the next
+/// release build ships it as the offline fallback (see docs/PATCH_LIBRARY.md,
+/// which allows exactly one bundled patch). Returns the replaced folder names.
+///
+/// Only works in a source checkout: an installed app has no `src-tauri`, and
+/// its own bundled patch must never be rewritten. Nothing is committed.
+#[tauri::command]
+pub fn replace_bundled_patch(app: tauri::AppHandle, patch_folder: String) -> Result<Vec<String>, String> {
+    const PATCH_FILES: [&str; 3] = ["patch_config.json", "encrypted.vcdiff", "decrypted.vcdiff"];
+
+    let src = PathBuf::from(&patch_folder);
+    let name = src
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| format!("Not a patch folder: {}", patch_folder))?
+        .to_string();
+    for f in PATCH_FILES {
+        if !src.join(f).is_file() {
+            return Err(format!("{} is missing {}", name, f));
+        }
+    }
+
+    let project_root = crate::utils::get_project_root(&app);
+    if !project_root.join("src-tauri").join("tauri.conf.json").is_file() {
+        return Err("The bundled patch can only be replaced from a source checkout of the patcher.".to_string());
+    }
+    let bundled_dir = project_root.join("src-tauri").join("assets").join("Patches");
+    std::fs::create_dir_all(&bundled_dir).map_err(|e| format!("{}: {}", bundled_dir.display(), e))?;
+
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let src_canon = canon(&src);
+    let dest = bundled_dir.join(&name);
+    if src_canon == canon(&dest) {
+        return Err("The created patch already is the bundled patch.".to_string());
+    }
+
+    // Copy first, under a temporary name: a failed copy must not leave the
+    // checkout without any bundled patch.
+    let staging = bundled_dir.join(format!(".{}.incoming", name));
+    if staging.exists() {
+        std::fs::remove_dir_all(&staging).map_err(|e| format!("{}: {}", staging.display(), e))?;
+    }
+    if let Err(e) = (|| -> std::io::Result<()> {
+        std::fs::create_dir_all(&staging)?;
+        for f in PATCH_FILES {
+            std::fs::copy(src.join(f), staging.join(f))?;
+        }
+        Ok(())
+    })() {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(format!("Copying {} failed: {}", name, e));
+    }
+
+    // Only folders that are patches go: anything else in there is left alone.
+    let mut replaced = Vec::new();
+    let entries = std::fs::read_dir(&bundled_dir).map_err(|e| format!("{}: {}", bundled_dir.display(), e))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path == staging || !path.is_dir() || !path.join("patch_config.json").is_file() {
+            continue;
+        }
+        std::fs::remove_dir_all(&path).map_err(|e| format!("Removing {} failed: {}", path.display(), e))?;
+        replaced.push(entry.file_name().to_string_lossy().to_string());
+    }
+
+    std::fs::rename(&staging, &dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
+    replaced.sort();
+    Ok(replaced)
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]

@@ -286,14 +286,14 @@
               <!-- Post-patch action buttons -->
               <div id="progress-actions-container" class="progress-actions hidden-group">
                 <button id="btn-install-pack" class="btn btn-success hidden-group" data-i18n="tabPatcher.actions.installPack">Install Pack</button>
+                <button id="btn-copy-log-large" class="btn btn-secondary hidden-group" data-i18n="tabPatcher.actions.copyLog" data-i18n-title="tabPatcher.console.copyTooltip" title="Copy log to clipboard">📋 Copy Log</button>
+                <button id="btn-report-bug-quick" class="btn btn-danger hidden-group" data-i18n="tabPatcher.actions.reportBug">🐞 Report Bug</button>
+                <button id="btn-patch-back" class="btn btn-secondary" data-i18n="tabPatcher.actions.backToSelection">Back to Selection</button>
                 <label id="pack-lock-inline" class="pack-lock-inline">
                   <span data-i18n="tabPatcher.guard.lockInline">Lock pack</span>
                   <span class="info-tip" tabindex="0" role="note" data-i18n-tip="tabAppSettings.packGuard.lockTip" data-tip="Write-protects the installed RTX pack with Windows permissions, so an Actions &amp; Stuff or Minecraft update cannot overwrite it and mix it with the normal A&amp;S. Minecraft still loads it. The patcher lifts the lock itself when it replaces or deletes the pack.">i</span>
                   <span class="mc-toggle"><input type="checkbox" id="chk-pack-lock" /><span class="mc-slider"></span></span>
                 </label>
-                <button id="btn-copy-log-large" class="btn btn-secondary hidden-group" data-i18n="tabPatcher.actions.copyLog" data-i18n-title="tabPatcher.console.copyTooltip" title="Copy log to clipboard">📋 Copy Log</button>
-                <button id="btn-report-bug-quick" class="btn btn-danger hidden-group" data-i18n="tabPatcher.actions.reportBug">🐞 Report Bug</button>
-                <button id="btn-patch-back" class="btn btn-secondary" data-i18n="tabPatcher.actions.backToSelection">Back to Selection</button>
               </div>
 
               <!-- Console output toggle -->
@@ -529,6 +529,13 @@
                       <span style="font-size: 0.85rem; color: #ffffff; font-weight: 500;" data-i18n="tabUtils.genpatch.publishToLibrary">Also open a Patch Library pull request</span>
                       <label class="mc-toggle" style="margin-left: 0;">
                         <input type="checkbox" id="gen-publish-library" />
+                        <span class="mc-slider"></span>
+                      </label>
+                    </div>
+                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 6px 0;">
+                      <span style="font-size: 0.85rem; color: #ffffff; font-weight: 500;" data-i18n="tabUtils.genpatch.replaceBundled">Make it the patch bundled with the app</span>
+                      <label class="mc-toggle" style="margin-left: 0;">
+                        <input type="checkbox" id="gen-replace-bundled" />
                         <span class="mc-slider"></span>
                       </label>
                     </div>
@@ -975,6 +982,13 @@
                   <span style="font-size: 0.85rem; color: #ffffff;" data-i18n="tabAppSettings.patchCreator.publishAfterCreate">Publish after creating a patch</span>
                   <label class="mc-toggle" style="margin-left: 0;">
                     <input type="checkbox" id="set-publish-after-create" />
+                    <span class="mc-slider"></span>
+                  </label>
+                </div>
+                <div style="display: flex; align-items: center; justify-content: space-between; padding: 6px 0;">
+                  <span style="font-size: 0.85rem; color: #ffffff;" data-i18n="tabAppSettings.patchCreator.replaceBundledAfterCreate">Make each created patch the bundled patch</span>
+                  <label class="mc-toggle" style="margin-left: 0;">
+                    <input type="checkbox" id="set-replace-bundled-after-create" />
                     <span class="mc-slider"></span>
                   </label>
                 </div>
