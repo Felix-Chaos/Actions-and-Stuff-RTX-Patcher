@@ -1,11 +1,11 @@
 {
-  "notes": "Security update. Includes all changes since 2.2.14.",
+  "notes": "Actions & Stuff RTX 1.13 support, installed pack protection (lock, backup, broken pack check) and Marketplace revision check.",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSWVdLUE5ZT0Zxa1g3ZVErcnhxdjlla3c2YUUwVHVmUnBxZzVqbVVBVEVwZ1IrQmRLaGtGYkRSQy81eHBqdnNaZjJaWjRxTTY5Qlh4c2gyd3YvUHd0ZngvUnVlYVI1SEFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkyMTYwMzU2CWZpbGU6QWN0aW9ucyBhbmQgU3R1ZmYgUlRYIFBhdGNoZXJfMi4zLjFfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjIuMy4xCk00L0w5L2xUM0puOTdOM25iWW9tQ25pNzM3b04yaWd6NjNyM2hrMDg0Njlid1pGVlhwRUlaTWVyOHBaNjlrOE9FeVA4d1E0SzY1ZVVranpQWTlyNUN3PT0K",
-      "url": "https://github.com/Felix-Chaos/Actions-and-Stuff-RTX-Patcher/releases/download/V2.3.1/Actions.and.Stuff.RTX.Patcher_2.3.1_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSWVdLUE5ZT0Zxa1Q1VUIrbWNvaVpTR3pSTXh3bEdmWEJocjRZSU9Lc3VJV3dENFV2Sm5CUEFIcUw5dndrWklneVN4dStMSE1SZnNydDdUazkzd0MxWVhoRy8wVWJKblFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MDc5NDU5CWZpbGU6QWN0aW9ucyBhbmQgU3R1ZmYgUlRYIFBhdGNoZXJfMi4zLjJfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjIuMy4yCjhnV24xSlR0UXEzM3NFaWp5a3NxTFlCa241NEJWbzZMbE9Ia0JlbDVvWjJwanIzMlozUzRIU2s3NVE1K0xCU01uQ2RIN2YrSy8wU1J0UWhCVjdiSUFRPT0K",
+      "url": "https://github.com/Felix-Chaos/Actions-and-Stuff-RTX-Patcher/releases/download/V2.3.2/Actions.and.Stuff.RTX.Patcher_2.3.2_x64-setup.exe"
     }
   },
-  "pub_date": "2026-10-16T14:20:20Z",
-  "version": "2.3.1"
+  "pub_date": "2026-11-30T22:58:11Z",
+  "version": "2.3.2"
 }
