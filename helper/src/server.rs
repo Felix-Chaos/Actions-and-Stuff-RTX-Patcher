@@ -49,6 +49,8 @@ struct Job {
     total: u64,
     message: Option<String>,
     installed: Vec<String>,
+    /// Pack variant of the running/last patch, when not the default one.
+    variant: Option<String>,
     #[serde(skip)]
     last_seen: Instant,
     #[serde(skip)]
@@ -69,6 +71,7 @@ impl Job {
             total: 0,
             message: None,
             installed: Vec::new(),
+            variant: None,
             last_seen: Instant::now(),
             ended_at: None,
         }
@@ -232,6 +235,7 @@ fn handle(req: Request, job: &Shared) {
                 j.state = State::Running;
                 j.message = None;
                 j.installed.clear();
+                j.variant = None;
                 j.ended_at = None;
                 j.last_seen = Instant::now();
                 let (job2, slug, session) = (job.clone(), slug.to_string(), j.session.clone());
@@ -262,7 +266,11 @@ fn run_patch(job: Shared, pack: pack::PackInfo, slug: String, session: String) {
         set_progress(&job, "download", 0, 0);
         let entry = patch::find_entry(&slug)?;
         let patch_file = work.join("patch.vcdiff");
-        patch::download(&entry, &patch_file, |d, t| set_progress(&job, "download", d, t))?;
+        let chosen = patch::choose(&entry, pack.files, pack.dirs)?;
+        if chosen.id != "v1" {
+            job.lock().unwrap().variant = Some(chosen.id.clone());
+        }
+        patch::download(&entry, &chosen, &patch_file, |d, t| set_progress(&job, "download", d, t))?;
         set_progress(&job, "verify", 1, 1);
 
         let source = work.join("source.zip");

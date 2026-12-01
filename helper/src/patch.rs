@@ -28,6 +28,65 @@ pub struct Entry {
     pub pack_version: String,
     pub patch_version: Option<String>,
     pub patches: Patches,
+    /// One encrypted patch per on-disk layout of the pack (optimised
+    /// __brarchive vs. loose files), default first. Older catalogues lack it.
+    #[serde(rename = "pack_variants", default)]
+    pub pack_variants: Vec<PackVariant>,
+}
+
+#[derive(Clone, serde::Deserialize)]
+pub struct PackVariant {
+    pub id: String,
+    pub files: Option<usize>,
+    pub dirs: Option<usize>,
+    pub file: Option<String>,
+    pub encrypted: Option<Asset>,
+}
+
+/// The patch file and its checksum for one pack layout.
+pub struct Chosen {
+    pub id: String,
+    pub file: String,
+    pub asset: Asset,
+}
+
+/// Same rule as the desktop patcher: files +-5, folders exact.
+fn fits(v: &PackVariant, files: usize, dirs: usize) -> bool {
+    if v.files.is_none() && v.dirs.is_none() {
+        return false;
+    }
+    let f = v.files.map_or(true, |n| (n as i64 - files as i64).abs() <= 5);
+    let d = v.dirs.map_or(true, |n| n == dirs);
+    f && d
+}
+
+/// "encrypted.vcdiff" or "encrypted.<id>.vcdiff" with a library-style id, nothing else.
+fn safe_file(name: &str) -> bool {
+    if name == "encrypted.vcdiff" {
+        return true;
+    }
+    name.strip_prefix("encrypted.")
+        .and_then(|r| r.strip_suffix(".vcdiff"))
+        .map_or(false, |id| {
+            !id.is_empty() && id.len() <= 32 && !id.starts_with('-')
+                && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+
+/// Picks the variant that fits the scanned pack. Without variants, or for a
+/// pack none of them fits, the default patch is used (as before).
+pub fn choose(entry: &Entry, files: usize, dirs: usize) -> Result<Chosen, String> {
+    if let Some(v) = entry.pack_variants.iter().find(|v| fits(v, files, dirs)) {
+        let file = v.file.clone().unwrap_or_else(|| "encrypted.vcdiff".into());
+        if !safe_file(&file) {
+            return Err("The patch list names an invalid patch file.".into());
+        }
+        let asset = v.encrypted.clone().or_else(|| entry.patches.encrypted.clone())
+            .ok_or("This patch has no Marketplace (encrypted) version.")?;
+        return Ok(Chosen { id: v.id.clone(), file, asset });
+    }
+    let asset = entry.patches.encrypted.clone().ok_or("This patch has no Marketplace (encrypted) version.")?;
+    Ok(Chosen { id: "v1".into(), file: "encrypted.vcdiff".into(), asset })
 }
 
 #[derive(Clone, serde::Deserialize)]
@@ -84,11 +143,11 @@ fn encode_segment(s: &str) -> String {
     out
 }
 
-/// Downloads the entry's encrypted.vcdiff to `dest`, checking size and SHA-256.
-pub fn download(entry: &Entry, dest: &Path, mut progress: impl FnMut(u64, u64)) -> Result<(), String> {
-    let asset = entry.patches.encrypted.as_ref().ok_or("This patch has no Marketplace (encrypted) version.")?;
+/// Downloads the chosen variant's patch file to `dest`, checking size and SHA-256.
+pub fn download(entry: &Entry, chosen: &Chosen, dest: &Path, mut progress: impl FnMut(u64, u64)) -> Result<(), String> {
+    let asset = &chosen.asset;
     let folder = entry.folder_name.split('/').map(encode_segment).collect::<Vec<_>>().join("/");
-    let url = format!("{}/Patches/{}/encrypted.vcdiff", library(), folder);
+    let url = format!("{}/Patches/{}/{}", library(), folder, chosen.file);
     let resp = agent().get(&url).call().map_err(|e| format!("Patch download failed: {e}"))?;
     let total = resp.header("content-length").and_then(|v| v.parse().ok()).or(asset.size).unwrap_or(0);
 
