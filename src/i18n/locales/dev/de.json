@@ -152,6 +152,8 @@
       "selVersion": "  Version: {version}",
       "selComplexity": "  Umfang: {files} Dateien und {dirs} Ordner",
       "selRevision": "  Revision: {revision}",
+      "packVariant": "Pack-Variante: {variant} ({files} Dateien, {dirs} Ordner) - verwende ihre eigene Patch-Datei.",
+      "variantSwitched": "Der ausgewählte Patch {selected} passt nicht zu diesem Pack, stattdessen wird Patch {patchVersion} derselben A&S-Version verwendet, der passt.",
       "versionMismatch": "Achtung: Die Ziel-Patch-Version ({selected}) passt nicht zur erkannten Pack-Version ({detected}).",
       "zipStart": "Deterministische ZIP-Komprimierung wird gestartet...",
       "sourceZipCreated": "Deterministisches Quell-ZIP erfolgreich erstellt: „{path}“",
@@ -203,6 +205,7 @@
         "validationFailed": "Validierung fehlgeschlagen: Das Pack scheint beschädigt oder verändert zu sein! Erwartet wurden ca. {expectedFiles} Dateien und {expectedDirs} Ordner, gefunden wurden {files} Dateien und {dirs} Ordner.",
         "revisionMismatch": "Dieses Actions & Stuff {version} ist eine andere Marketplace-Revision ({installed}) als die, für die der Patch gebaut wurde ({expected}). Oreville hat das Pack aktualisiert, ohne den Namen zu ändern, deshalb kann dieser Patch nicht passen. Warte auf einen Patch für Revision {installed} oder frag im Discord nach.",
         "versionMismatchAborted": "Wegen eines Versionskonflikts abgebrochen.",
+        "noVariantFits": "Dein Actions & Stuff {version} hat {files} Dateien und {dirs} Ordner, der ausgewählte Patch existiert aber nur für Packs mit {expected}. Minecraft speichert dieses Pack auf deinem PC in einem anderen Aufbau, deshalb kann dieser Patch nicht passen. Ein Patch für deinen Aufbau wurde noch nicht veröffentlicht: frag im Discord nach und häng dieses Log an.",
         "noFileSelected": "Keine Datei ausgewählt. Patch abgebrochen.",
         "customMissingPaths": "Der benutzerdefinierte Modus benötigt Quell-, Ziel- und Patch-Pfad.",
         "noConfig": "Keine passende Patch-Konfiguration gefunden."

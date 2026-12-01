@@ -645,6 +645,7 @@ async function loadPatchConfigs({ quiet = false } = {}) {
     let remote = [];
     try {
       const index = await invoke("fetch_patch_index");
+      attachRemoteVariants(bundled, index.entries || []);
       const bundledKeys = new Set(bundled.map(c => `${c.packVersion}|${c.patchVersion || "1.0"}`));
       remote = (index.entries || []).filter(
         e => !bundledKeys.has(`${e.packVersion}|${e.patchVersion || "1.0"}`)
@@ -1207,10 +1208,56 @@ class NoPatchForVersion extends Error {
 // only thing that separates them. Files tolerate a small delta (a user may have
 // added a file); directories must match exactly.
 function candidateMatchesConfig(candidate, config) {
-  if (!candidate || !config) return false;
-  const stats = config.stats || config.marketplace_pack_stats?.v1;
-  if (!stats || (!stats.files && !stats.dirs)) return false;
+  return !!matchingPackVariant(config, candidate);
+}
 
+// ---------- pack variants ----------
+// One A&S revision can sit in premium_cache in more than one on-disk shape
+// (since 1.13: the optimised __brarchive layout with ~1151 files, or ~20579
+// loose files), and xdelta needs the exact source. A patch can therefore carry
+// one encrypted patch per pack variant, told apart by file and folder counts.
+// Catalogue entries list them in pack_variants (default first, each with its
+// own download). Bundled configs name them as keys of marketplace_pack_stats:
+// "v1" (or the first key) uses encrypted.vcdiff, any other key <id> uses
+// encrypted.<id>.vcdiff next to it. Zip mode is unaffected (decrypted.vcdiff).
+const PACK_VARIANT_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+function packVariants(config) {
+  if (!config) return [];
+  let list = [];
+  if (Array.isArray(config.pack_variants) && config.pack_variants.length) {
+    list = config.pack_variants.map(v => ({ ...v, slug: config.slug }));
+  } else {
+    const mp = config.marketplace_pack_stats;
+    if (mp && typeof mp === 'object') {
+      if (typeof mp.files === 'number' || typeof mp.dirs === 'number') {
+        list.push({ id: 'v1', files: mp.files, dirs: mp.dirs });
+      } else if (mp.stats && Object.keys(mp).length === 1) {
+        list.push({ id: 'v1', files: mp.stats.files, dirs: mp.stats.dirs });
+      } else {
+        const ids = Object.keys(mp);
+        const def = ids.includes('v1') ? 'v1' : ids[0];
+        [def, ...ids.filter(k => k !== def)].forEach(id => {
+          const s = mp[id];
+          if (s && typeof s === 'object' && (id === def || PACK_VARIANT_ID.test(id))) {
+            list.push({ id, files: s.files, dirs: s.dirs, label: s.label || null });
+          }
+        });
+      }
+    }
+    if (!list.length && config.stats) list.push({ id: 'v1', files: config.stats.files, dirs: config.stats.dirs });
+    list = list.map((v, i) => ({ ...v, default: i === 0, file: i === 0 ? 'encrypted.vcdiff' : `encrypted.${v.id}.vcdiff` }));
+  }
+  // Variants the patch library added to a patch that also ships in the installer.
+  for (const extra of config.remoteVariants || []) {
+    if (!list.some(v => v.id === extra.id)) list.push(extra);
+  }
+  return list;
+}
+
+// Files tolerate a small delta (a user may have added a file); folders must match.
+function statsFit(stats, candidate) {
+  if (!stats || !candidate || (!stats.files && !stats.dirs)) return false;
   const fileMatch = stats.files && candidate.files_count > 0
     ? Math.abs(stats.files - candidate.files_count) <= 5
     : true;
@@ -1218,6 +1265,40 @@ function candidateMatchesConfig(candidate, config) {
     ? stats.dirs === candidate.dirs_count
     : true;
   return fileMatch && dirMatch;
+}
+
+function matchingPackVariant(config, candidate) {
+  if (!config || !candidate) return null;
+  return packVariants(config).find(v => statsFit(v, candidate)) || null;
+}
+
+function variantsWithStats(config) {
+  return packVariants(config).filter(v => v.files > 0 && v.dirs > 0);
+}
+
+// A patch bundled in the installer wins over the catalogue entry of the same
+// version, so variants published later would never reach it. Hang them onto
+// the bundled config, but only when the catalogue entry is the same patch
+// (same default pack shape and revision); they download like any remote patch.
+function attachRemoteVariants(bundled, remoteEntries) {
+  const key = c => `${c.packVersion}|${c.patchVersion || "1.0"}`;
+  const byKey = new Map(remoteEntries.map(e => [key(e), e]));
+  for (const b of bundled) {
+    delete b.remoteVariants;
+    const r = byKey.get(key(b));
+    if (!r || !Array.isArray(r.pack_variants) || r.pack_variants.length < 2 || !r.slug) continue;
+    const bDef = packVariants(b)[0];
+    const rDef = r.pack_variants.find(v => v.default) || r.pack_variants[0];
+    if (!bDef || !rDef || bDef.files !== rDef.files || bDef.dirs !== rDef.dirs) continue;
+    if (String(b.validation?.manifest_version || '') !== String(r.validation?.manifest_version || '')) continue;
+    b.remoteVariants = r.pack_variants
+      .filter(v => !v.default && v.encrypted && v.encrypted.url)
+      .map(v => ({ ...v, default: false, slug: r.slug }));
+  }
+}
+
+function describeVariants(config) {
+  return variantsWithStats(config).map(v => `${v.files} files / ${v.dirs} folders`).join(' or ');
 }
 
 // Best available description of the pack being patched. Prefer the scanner's
@@ -1255,7 +1336,6 @@ function resolvePatchConfig(selectionMode, detectedCandidate) {
     if (detectedCandidate && typeof detectedCandidate === 'object') {
       // 1. Try to strictly match using stats and logo_hash
       const exactMatch = sortedConfigs.find(c => {
-        const stats = c.stats || {};
         const valid = c.validation || {};
         
         // If the config requires validation, test it
@@ -1264,18 +1344,12 @@ function resolvePatchConfig(selectionMode, detectedCandidate) {
             hashMatch = valid.logo_hash === detectedCandidate.logo_hash;
         }
 
-        let fileMatch = true;
-        let dirMatch = true;
-        if (stats.files && detectedCandidate.files_count > 0) {
-            // Allow slight variance in files if user added a custom file, but mostly strict
-            fileMatch = Math.abs(stats.files - detectedCandidate.files_count) <= 5;
-        }
-        if (stats.dirs && detectedCandidate.dirs_count > 0) {
-            dirMatch = stats.dirs === detectedCandidate.dirs_count;
-        }
+        // Any of the patch's pack variants may fit (files +-5, folders exact).
+        const variants = packVariants(c).filter(v => v.files || v.dirs);
+        const statsMatch = variants.length === 0 || variants.some(v => statsFit(v, detectedCandidate));
 
         // If we have any of these fields to compare, and they match, it's a solid hit
-        return (valid.logo_hash || stats.files) && hashMatch && fileMatch && dirMatch && !revisionMismatch(c, detectedCandidate);
+        return (valid.logo_hash || variants.length) && hashMatch && statsMatch && !revisionMismatch(c, detectedCandidate);
       });
 
       if (exactMatch) {
@@ -2480,10 +2554,11 @@ document.getElementById('btn-start-patch').addEventListener('click', async () =>
           expectedStats.expectedLogoHash = selected.validation?.logo_hash || null;
           expectedStats.expectedHasLangFile = selected.validation?.has_lang_file || null;
           
-          let files = selected.marketplace_pack_stats?.v1?.files || selected.stats?.files || 0;
-          let dirs = selected.marketplace_pack_stats?.v1?.dirs || selected.stats?.dirs || 0;
-          if (files > 0 && dirs > 0) {
-            expectedStats.validStatsList = [{ files, dirs, version: selected.packVersion || null, is_latest: true }];
+          // One entry per pack variant, so every layout of this pack is recognised.
+          const statsList = variantsWithStats(selected)
+            .map(v => ({ files: v.files, dirs: v.dirs, version: selected.packVersion || null, is_latest: true }));
+          if (statsList.length > 0) {
+            expectedStats.validStatsList = statsList;
           }
         }
       } else {
@@ -2492,16 +2567,12 @@ document.getElementById('btn-start-patch').addEventListener('click', async () =>
           expectedStats.expectedLogoHash = sortedConfigs[0].validation?.logo_hash || null;
           expectedStats.expectedHasLangFile = sortedConfigs[0].validation?.has_lang_file || null;
           
-          let statsList = sortedConfigs.map((c, i) => {
-            let files = c.marketplace_pack_stats?.v1?.files || c.stats?.files || 0;
-            let dirs = c.marketplace_pack_stats?.v1?.dirs || c.stats?.dirs || 0;
-            return {
-              files,
-              dirs,
-              version: c.packVersion || null,
-              is_latest: (i === 0)
-            };
-          }).filter(s => s.files > 0 && s.dirs > 0);
+          let statsList = sortedConfigs.flatMap((c, i) => variantsWithStats(c).map(v => ({
+            files: v.files,
+            dirs: v.dirs,
+            version: c.packVersion || null,
+            is_latest: (i === 0)
+          })));
           
           if (statsList.length > 0) {
             expectedStats.validStatsList = statsList;
@@ -2548,6 +2619,7 @@ document.getElementById('btn-start-patch').addEventListener('click', async () =>
         // it - picking the top-ranked pack regardless would silently apply the
         // patch to a different version and fail xdelta's source checksum.
         let best = candidates[0];
+        let manualOverride = null;
         if (selectionMode === 'manual') {
           const wanted = resolvePatchConfig(selectionMode, null);
           const match = wanted && candidates.find(c => candidateMatchesConfig(c, wanted));
@@ -2555,6 +2627,30 @@ document.getElementById('btn-start-patch').addEventListener('click', async () =>
             best = match;
           } else if (wanted) {
             log(msg('log.patcher.noCandidateMatches', { version: wanted.packVersion }), 'warning');
+            // With "Latest" picked, another patch of the same A&S version may
+            // carry the variant this pack needs.
+            const latestPicked = document.getElementById('select-patch-version')?.value === 'latest';
+            const sibling = latestPicked && patchConfigs
+              .filter(c => c !== wanted && c.packVersion === wanted.packVersion)
+              .sort((a, b) => (b.patchVersion || "1.0").localeCompare(a.patchVersion || "1.0", undefined, { numeric: true, sensitivity: 'base' }))
+              .map(c => ({ c, cand: candidates.find(k => candidateMatchesConfig(k, c) && !revisionMismatch(c, k)) }))
+              .find(x => x.cand);
+            if (sibling) {
+              best = sibling.cand;
+              manualOverride = sibling.c;
+              log(msg('log.patcher.variantSwitched', { selected: wanted.patchVersion || "1.0", patchVersion: sibling.c.patchVersion || "1.0" }), 'warning');
+            } else if (variantsWithStats(wanted).length > 0) {
+              // The pack is the right version but in a layout no published
+              // variant of this patch fits: xdelta could only fail after the
+              // slow zip step with a checksum error, so stop here.
+              const same = candidates.find(c => samePackVersion(c.version, wanted.packVersion)) || candidates[0];
+              throw msg('log.patcher.errors.noVariantFits', {
+                version: same.name_version || same.version,
+                files: same.files_count,
+                dirs: same.dirs_count,
+                expected: describeVariants(wanted),
+              });
+            }
           }
         }
         selectedCandidate = best;
@@ -2564,7 +2660,7 @@ document.getElementById('btn-start-patch').addEventListener('click', async () =>
         log(msg('log.patcher.selVersion', { version: best.version }));
         log(msg('log.patcher.selComplexity', { files: best.files_count, dirs: best.dirs_count }));
 
-        patchConfigToUse = resolvePatchConfig(selectionMode, best);
+        patchConfigToUse = manualOverride || resolvePatchConfig(selectionMode, best);
         if (best.manifest_version) log(msg('log.patcher.selRevision', { revision: best.manifest_version }));
 
         // A patch built from another revision of the same A&S version cannot fit:
@@ -2577,20 +2673,22 @@ document.getElementById('btn-start-patch').addEventListener('click', async () =>
           });
         }
 
-        if (selectionMode === 'auto' && patchConfigToUse && patchConfigToUse.stats) {
-          const stats = patchConfigToUse.stats;
-          let fileMatch = true;
-          let dirMatch = true;
-          if (stats.files && best.files_count > 0) {
-              fileMatch = Math.abs(stats.files - best.files_count) <= 5;
-          }
-          if (stats.dirs && best.dirs_count > 0) {
-              dirMatch = stats.dirs === best.dirs_count;
-          }
-          if (!fileMatch || !dirMatch) {
-              throw msg('log.patcher.errors.validationFailed', {
-                expectedFiles: stats.files, expectedDirs: stats.dirs, files: best.files_count, dirs: best.dirs_count,
+        if (selectionMode === 'auto' && patchConfigToUse) {
+          const variants = packVariants(patchConfigToUse).filter(v => v.files || v.dirs);
+          if (variants.length > 0 && !variants.some(v => statsFit(v, best))) {
+            if (samePackVersion(best.version, patchConfigToUse.packVersion)) {
+              throw msg('log.patcher.errors.noVariantFits', {
+                version: best.name_version || best.version,
+                files: best.files_count,
+                dirs: best.dirs_count,
+                expected: describeVariants(patchConfigToUse),
               });
+            }
+            throw msg('log.patcher.errors.validationFailed', {
+              expectedFiles: variants.map(v => v.files).join(' / '),
+              expectedDirs: variants.map(v => v.dirs).join(' / '),
+              files: best.files_count, dirs: best.dirs_count,
+            });
           }
         }
 
@@ -2793,8 +2891,23 @@ document.getElementById('btn-start-patch').addEventListener('click', async () =>
       const isEncrypted = mode === 'marketplace';
       const patchKey = isEncrypted ? 'encrypted' : 'decrypted';
       const variant = patchConfigToUse.patches && patchConfigToUse.patches[patchKey];
+      // Marketplace mode: a pack in another layout needs its own patch file.
+      const packVariant = isEncrypted && selectedCandidate ? matchingPackVariant(patchConfigToUse, selectedCandidate) : null;
 
-      if (variant && typeof variant === 'object' && variant.url) {
+      if (packVariant && !packVariant.default) {
+        log(msg('log.patcher.packVariant', {
+          variant: packVariant.label ? `${packVariant.id} (${packVariant.label})` : packVariant.id,
+          files: packVariant.files, dirs: packVariant.dirs,
+        }));
+        if (packVariant.encrypted && packVariant.encrypted.url) {
+          const owner = { ...patchConfigToUse, slug: packVariant.slug || patchConfigToUse.slug };
+          patchFilePath = await downloadPatchVariant(owner, `encrypted.${packVariant.id}`, packVariant.encrypted);
+          usedPatchSlug = owner.slug || null;
+        } else {
+          // Bundled: encrypted.<id>.vcdiff next to encrypted.vcdiff.
+          patchFilePath = `assets/Patches/${patchConfigToUse.folder_name}/${packVariant.file}`;
+        }
+      } else if (variant && typeof variant === 'object' && variant.url) {
         // Remote entry from the patch library: fetch it into the local cache.
         // run_xdelta_patch takes the absolute cache path unchanged.
         patchFilePath = await downloadPatchVariant(patchConfigToUse, patchKey, variant);
