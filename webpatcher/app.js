@@ -53,6 +53,7 @@ let entries = [];
 let chosen = null;
 let busy = false;
 let connectRun = 0; // a newer connect() cancels an older one
+let helperVersion = "";
 
 // ---------- helper API ----------
 
@@ -102,13 +103,35 @@ function revOk(entry, cand) {
   return !(want && cand.manifestVersion) || String(want).trim() === String(cand.manifestVersion).trim();
 }
 
+// Pack variants: one A&S revision can sit in premium_cache as the optimised
+// __brarchive layout or as loose files, and each needs its own patch. The
+// catalogue lists them in pack_variants (default first); same rule as the
+// desktop patcher: files +-5, folders exact.
+function variantsOf(entry) {
+  if (Array.isArray(entry.pack_variants) && entry.pack_variants.length) return entry.pack_variants;
+  const s = entry.stats || entry.marketplace_pack_stats?.v1 || {};
+  return [{ id: "v1", default: true, files: s.files, dirs: s.dirs, file: "encrypted.vcdiff", encrypted: entry.patches.encrypted }];
+}
+function variantFor(entry, cand) {
+  const nFiles = typeof cand.files === "number" ? cand.files : cand.count;
+  const all = variantsOf(entry);
+  const measured = all.filter((v) => v.files || v.dirs);
+  if (!measured.length) return all[0];
+  const byFiles = measured.filter((v) => !v.files || Math.abs(v.files - nFiles) <= 5);
+  if (byFiles.length <= 1) return byFiles[0] || null;
+  return byFiles.find((v) => !v.dirs || !cand.dirs || v.dirs === cand.dirs) || byFiles[0];
+}
+function variantNote(entry, cand) {
+  const v = variantFor(entry, cand);
+  return v && !v.default ? ` (${v.label || v.id} layout)` : "";
+}
+
 function fits(entry, cand) {
   if (!revOk(entry, cand)) return false;
   const valid = entry.validation || {};
-  const stats = entry.stats || entry.marketplace_pack_stats?.v1 || {};
+  const measured = variantsOf(entry).some((v) => v.files);
   const hashOk = !(valid.logo_hash && cand.logoHash) || valid.logo_hash === cand.logoHash;
-  const filesOk = !stats.files || Math.abs(stats.files - cand.files) <= 5;
-  return Boolean(valid.logo_hash || stats.files) && hashOk && filesOk;
+  return Boolean(valid.logo_hash || measured) && hashOk && Boolean(variantFor(entry, cand));
 }
 
 function sameVersion(entry, cand) {
@@ -202,6 +225,7 @@ async function connect(mode) {
     return;
   }
 
+  helperVersion = status.helperVersion || "";
   const candidates = status.packs || [];
   if (candidates.length === 0) {
     setResult("No Actions &amp; Stuff found in the Marketplace cache. Start Minecraft once so it downloads A&amp;S, close it, and try again.", "warn");
@@ -256,16 +280,23 @@ function renderPatchChoice() {
     chosen = entries.find((e) => e.slug === sel.value);
     const ok = revOk(chosen, pack) && (fits(chosen, pack) || sameVersion(chosen, pack));
     $("patch-hint").textContent = ok
-      ? `Fits your pack · download ${mb(chosen.patches.encrypted.size || 0)}`
+      ? `Fits your pack${variantNote(chosen, pack)} · download ${mb((variantFor(chosen, pack) || variantsOf(chosen)[0]).encrypted?.size || 0)}`
       : !revOk(chosen, pack)
         ? `Your A&S ${pack.version || ""} is Marketplace revision ${pack.manifestVersion}, this patch was made for revision ${chosen.validation.manifest_version}. Oreville updated the pack without renaming it, so this patch cannot fit: wait for a new patch.`
         : `Made for A&S ${normVer(chosen.packVersion)}, your pack is ${pack.version || "unknown"}: this will most likely fail.`;
-    $("patch-hint").classList.toggle("wp-warn-text", !ok);
+    // Helpers before 0.3.0 always download encrypted.vcdiff, the default variant.
+    const v = ok && variantFor(chosen, pack);
+    const oldHelper = v && !v.default && cmpNum(helperVersion || "0", "0.3.0") < 0;
+    if (oldHelper) {
+      $("patch-hint").textContent =
+        `Your pack needs the ${v.label || v.id} version of this patch, which your helper (${helperVersion}) cannot download yet. Download the helper again (step 1), run it, then click Find my Actions & Stuff.`;
+    }
+    $("patch-hint").classList.toggle("wp-warn-text", !ok || oldHelper);
     resetRun();
+    if (oldHelper) $("start").disabled = true;
   };
   sel.addEventListener("change", update);
-  update();
-  $("start").disabled = false;
+  update(); // resetRun() inside enables Start unless the helper is too old
 }
 
 // ---------- run ----------
