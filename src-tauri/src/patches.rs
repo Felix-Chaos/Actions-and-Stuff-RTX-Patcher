@@ -39,6 +39,26 @@ pub struct DownloadProgress {
     pub total_bytes: u64,
 }
 
+/// "encrypted", "decrypted", or a pack variant "encrypted.<id>" (<id>: lowercase
+/// letters, digits and "-", as the patch library enforces). Also keeps the
+/// cache file name inside the slug directory.
+fn is_known_patch_file(variant: &str) -> bool {
+    if variant == "encrypted" || variant == "decrypted" {
+        return true;
+    }
+    match variant.strip_prefix("encrypted.") {
+        Some(id) => {
+            !id.is_empty()
+                && id.len() <= 32
+                && !id.starts_with('-')
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        }
+        None => false,
+    }
+}
+
 fn user_agent() -> String {
     format!("AS-RTX-Patcher/{}", env!("CARGO_PKG_VERSION"))
 }
@@ -178,7 +198,7 @@ pub async fn ensure_patch_downloaded(
     if slug.is_empty() || slug.contains(['/', '\\', ':']) || slug.starts_with('.') {
         return Err(format!("Refusing to use an unsafe patch id: {}", slug));
     }
-    if variant != "encrypted" && variant != "decrypted" {
+    if !is_known_patch_file(&variant) {
         return Err(format!("Unknown patch variant: {}", variant));
     }
 
@@ -723,12 +743,19 @@ pub async fn list_cached_patches(app: tauri::AppHandle) -> Result<Vec<CachedPatc
             continue;
         }
 
-        let mut variants = Vec::new();
-        for variant in ["encrypted", "decrypted"] {
-            if path.join(format!("{}.vcdiff", variant)).exists() {
-                variants.push(variant.to_string());
-            }
-        }
+        // encrypted, decrypted and pack variants (encrypted.<id>).
+        let mut variants: Vec<String> = std::fs::read_dir(&path)
+            .map(|rd| {
+                rd.flatten()
+                    .filter_map(|f| {
+                        let name = f.file_name().to_string_lossy().to_string();
+                        let stem = name.strip_suffix(".vcdiff")?.to_string();
+                        is_known_patch_file(&stem).then_some(stem)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        variants.sort();
         if variants.is_empty() {
             continue;
         }
@@ -865,6 +892,20 @@ pub async fn prune_patch_cache(app: tauri::AppHandle, keep_slug: String) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pack_variant_cache_names_are_restricted() {
+        assert!(is_known_patch_file("encrypted"));
+        assert!(is_known_patch_file("decrypted"));
+        assert!(is_known_patch_file("encrypted.unoptimized"));
+        assert!(is_known_patch_file("encrypted.v2-loose"));
+        assert!(!is_known_patch_file("encrypted."));
+        assert!(!is_known_patch_file("encrypted.-x"));
+        assert!(!is_known_patch_file("encrypted.../x"));
+        assert!(!is_known_patch_file("encrypted.A"));
+        assert!(!is_known_patch_file("decrypted.unoptimized"));
+        assert!(!is_known_patch_file("other"));
+    }
 
     #[test]
     fn publish_writes_notes_and_creator_into_the_library_config() {

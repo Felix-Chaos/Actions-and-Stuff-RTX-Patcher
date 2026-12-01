@@ -152,6 +152,8 @@
       "selVersion": "  Version: {version}",
       "selComplexity": "  Complexity: {files} files and {dirs} folders",
       "selRevision": "  Revision: {revision}",
+      "packVariant": "Pack variant: {variant} ({files} files, {dirs} folders) - using its own patch file.",
+      "variantSwitched": "The selected patch {selected} does not fit this pack, using patch {patchVersion} of the same A&S version instead, which does.",
       "versionMismatch": "Warning: Target patch version ({selected}) does not match detected pack version ({detected}).",
       "zipStart": "Starting deterministic ZIP compression...",
       "sourceZipCreated": "Successfully created deterministic source ZIP: \"{path}\"",
@@ -203,6 +205,7 @@
         "validationFailed": "Validation failed: Pack seems corrupted or modified! Expected ~{expectedFiles} files and {expectedDirs} folders, but found {files} files and {dirs} folders.",
         "revisionMismatch": "This Actions & Stuff {version} is a different Marketplace revision ({installed}) than the patch was made for ({expected}). Oreville updated the pack without changing its name, so this patch cannot fit it. Wait for a patch for revision {installed}, or ask in the Discord.",
         "versionMismatchAborted": "User aborted due to version mismatch.",
+        "noVariantFits": "Your Actions & Stuff {version} has {files} files and {dirs} folders, but the selected patch only exists for packs with {expected}. Minecraft stores this pack in a different layout on your PC, so this patch cannot fit it. A patch for your layout has not been published yet: ask in the Discord and include this log.",
         "noFileSelected": "No file selected. Patch aborted.",
         "customMissingPaths": "Custom mode requires specifying source, target, and patch paths.",
         "noConfig": "No valid patch configuration found to match targets."
