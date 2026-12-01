@@ -1,11 +1,11 @@
 {
-  "notes": "Actions & Stuff RTX 1.13 support, installed pack protection (lock, backup, broken pack check) and Marketplace revision check.",
+  "notes": "Pack variants: the patcher picks the patch that fits how Minecraft stored your Actions & Stuff pack, with a clear message when none fits.",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSWVdLUE5ZT0Zxa1Q1VUIrbWNvaVpTR3pSTXh3bEdmWEJocjRZSU9Lc3VJV3dENFV2Sm5CUEFIcUw5dndrWklneVN4dStMSE1SZnNydDdUazkzd0MxWVhoRy8wVWJKblFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MDc5NDU5CWZpbGU6QWN0aW9ucyBhbmQgU3R1ZmYgUlRYIFBhdGNoZXJfMi4zLjJfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjIuMy4yCjhnV24xSlR0UXEzM3NFaWp5a3NxTFlCa241NEJWbzZMbE9Ia0JlbDVvWjJwanIzMlozUzRIU2s3NVE1K0xCU01uQ2RIN2YrSy8wU1J0UWhCVjdiSUFRPT0K",
-      "url": "https://github.com/Felix-Chaos/Actions-and-Stuff-RTX-Patcher/releases/download/V2.3.2/Actions.and.Stuff.RTX.Patcher_2.3.2_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSWVdLUE5ZT0Zxa2RZOGVER2lCeThpVlpHQndqN1RiS2VCOUl1Sm9Nd1JEYjVSaitjTDEyVVNINzFVank0dFgrZi91bUYxMzFQUmVkRU1ndjBYcldBczZWemJ4VDJRZHdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTQ3MjU2CWZpbGU6QWN0aW9ucyBhbmQgU3R1ZmYgUlRYIFBhdGNoZXJfMi4zLjNfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjIuMy4zClk0cWRtVW1xa2FaeVJpb29kUUhybHBaTkxqdy85c05HS2Q1ZEN1RGdNUW8rLytKMlJGSVl3Wno0VFhDQkowdDNCWG4vZ0lpL2FHSyt5M0x3UjUvTURnPT0K",
+      "url": "https://github.com/Felix-Chaos/Actions-and-Stuff-RTX-Patcher/releases/download/V2.3.3b/Actions.and.Stuff.RTX.Patcher_2.3.3_x64-setup.exe"
     }
   },
-  "pub_date": "2026-11-30T22:58:11Z",
-  "version": "2.3.2"
+  "pub_date": "2026-12-01T23:24:59Z",
+  "version": "2.3.3"
 }
