@@ -40,7 +40,7 @@
       "removeDownloadTooltip": "Exclua este patch baixado do disco. Ele será baixado novamente na próxima vez que for usado.",
       "refreshing": "Recarregando...",
       "latestRecommended": "Mais recente (Recomendado)",
-      "patchItem": "Versão do Patch v{version}",
+      "patchItem": "Patch v{version}",
       "versionOption": "Versão {version}",
       "newPatchesAvailable": {
         "one": "✨ {count} novo patch disponível",
@@ -48,6 +48,8 @@
       },
       "includedWithApp": "📦 Incluído no aplicativo",
       "downloadedOffline": "✅ Baixado, pronto para usar offline",
+      "testingBeta": "Patch Beta: pode conter bugs visuais.",
+      "testingAlpha": "Patch Alpha: versão de teste inicial, pode ter problemas.",
       "willBeDownloaded": "⬇️ Será baixado",
       "willBeDownloadedSize": "⬇️ Será baixado ({mb} MB)"
     },
