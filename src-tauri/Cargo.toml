@@ -31,7 +31,7 @@ reqwest = { version = "0.13.4", features = ["json", "stream"] }
 futures-util = "0.3"
 sha2 = "0.11.0"
 base64 = "0.23.1"
-walkdir = "2.5.0"
+walkdir = "3.1.1"
 uuid = { version = "1", features = ["v4"] }
 regex = "1"
 # Used by the optional, git-ignored src/private/encrypt.rs (see build.rs,
